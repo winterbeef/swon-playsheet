@@ -4,6 +4,9 @@ Static web app. Runs in a browser on its own and as an Owlbear Rodeo extension.
 
 - `src/`, `public/`, `build.mjs`: source. `npm install`, then `node build.mjs` writes `dist/`.
   For a site in a subfolder: `BASE=https://host/folder/ node build.mjs`.
+- Custom content goes in `addon` in `src/rules.js`, with its name in `addonNames` and any description in `addonText`.
+  To change a weapon's rolls, target `{ rolls: ['attack'], from: 'self' }` or `{ rolls: ['damage'], from: 'self' }`; the build stops on `computed` targets, which the engine ignores.
+  In Claude Code, `/add-custom-item` does this for you. `node .claude/skills/add-custom-item/check.mjs` shows what each custom item changes.
 - `dist/` is not committed; host its contents. Character data does not belong in this repository.
 
 Install in Owlbear Rodeo: profile, Add Extension, paste `https://<site>/manifest.json`, then enable it in the room.

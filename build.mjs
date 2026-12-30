@@ -2,6 +2,9 @@
 // BASE=https://you.github.io/swn/ node build.mjs   → for a site in a subfolder
 import { build } from 'esbuild';
 import { cpSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+// Loading the rules checks the add-on content, so a mistake stops the build and not the live sheet.
+const { addon } = await import('./src/rules.js');
+for (const c of addon.content) for (const e of c.effects || []) if (e.target?.computed) throw new Error(`${c.id}: the engine ignores effects on '${e.target.computed}'. Use target { rolls: ['attack'] } or { rolls: ['damage'] }.`);
 const out = process.env.OUT || 'dist', base = process.env.BASE || '/';
 rmSync(out, { recursive: true, force: true });
 cpSync('public', out, { recursive: true });

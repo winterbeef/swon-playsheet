@@ -1,5 +1,5 @@
 // Reads the text of an exported character PDF and turns it into a character file.
-import { P, X, SKILLS, PSY, ATTRS, blank, catalog, change, sheetOf, val, item, setInfo } from './rules.js';
+import { P, SKILLS, PSY, ATTRS, attackTotals, blank, catalog, change, conjured, sheetOf, val, item, setInfo } from './rules.js';
 
 // Text items to lines: same baseline is one line, wide gaps become two spaces.
 export async function pdfText(data) {
@@ -155,7 +155,7 @@ export function toCharacter(c, id) {
       } else gid = custom('gear', g.name, { category: 'field', enc, bundle: +(text.match(/\(enc\. \d+ for (\d+)/) || [])[1] || 1 }, text);
     }
     if (item(gid)?.type === 'cyberware') { ch.features.push({ id: 'cyber-' + ++n, item: gid }); continue; }
-    const made = gid.startsWith(X); // Telekinetic gear is conjured, so it is always to hand.
+    const made = conjured(gid);
     ch.inventory.push({ id: 'gear-' + ++n, item: gid, quantity: g.quantity, equipped: made || g.where === 'readied', ...(g.where === 'cached' ? { state: { stored: true } } : {}) });
   }
   if (home.content.length) ch.homebrew = home;
@@ -182,9 +182,9 @@ export function compare(c, ch) {
   for (const e of ch.inventory) {
     const name = c.gear.find((g) => key(g.name) === key(nameOf(e, ch)))?.name, w = c.weapons[name], q = s.copies[e.id];
     if (!w || !q || q.hit === undefined || seen.has(name)) continue;
-    const base = String(item(e.item, ch).fields.damage), flatPart = +((base.match(/([+-])\s*(\d+)$/) || []).slice(1).join('') || 0);
+    const base = String(item(e.item, ch).fields.damage), all = attackTotals(ch, e.id), flatPart = +((base.match(/([+-])\s*(\d+)$/) || []).slice(1).join('') || 0);
     seen.add(name);
-    put(name + ' to hit', w.hit, q.hit); put(name + ' damage bonus', w.bonus, q.damage + flatPart);
+    put(name + ' to hit', w.hit, all?.hit ?? q.hit); put(name + ' damage bonus', w.bonus, all?.damage ?? q.damage + flatPart);
     if (w.shock) put(name + ' Shock', w.shock, q.shock);
   }
   return out;
