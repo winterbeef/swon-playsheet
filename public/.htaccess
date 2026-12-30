@@ -1,0 +1,10 @@
+# For Apache hosts such as DreamHost. Cloudflare Pages and Netlify read _headers instead.
+DirectoryIndex index.html
+AddType text/javascript .js
+AddType application/json .json
+AddType image/svg+xml .svg
+<IfModule mod_headers.c>
+  Header set Access-Control-Allow-Origin "*"
+  # Check for a newer version on each load, so an update reaches players at once.
+  Header set Cache-Control "no-cache"
+</IfModule>

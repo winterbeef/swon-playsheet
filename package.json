@@ -1,0 +1,21 @@
+{
+  "name": "swn-play-sheet",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@opencharacter/engine": "^0.4.1",
+    "@opencharacter/swn-revised": "^0.3.1",
+    "@owlbear-rodeo/sdk": "^3.1.0",
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
+    "pdfjs-dist": "^6.5.438"
+  },
+  "private": true,
+  "type": "module"
+}

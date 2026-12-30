@@ -1,0 +1,10 @@
+{
+  "name": "Stars Without Number Play Sheet",
+  "version": "1.0.0",
+  "manifest_version": 1,
+  "author": "Unofficial fan project",
+  "description": "Unofficial play sheet for Stars Without Number: Revised. Import a character PDF, roll from the sheet, share rolls and hit points with the room.",
+  "icon": "icon.svg",
+  "action": { "title": "SWN Play Sheet", "icon": "icon.svg", "popover": "/", "height": 760, "width": 430 },
+  "background_url": "background/"
+}
