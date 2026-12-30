@@ -10,3 +10,12 @@ Install in Owlbear Rodeo: profile, Add Extension, paste `https://<site>/manifest
 Characters live in the room's metadata (16 kB for the room, shared by all extensions) and are readable by everyone in it.
 A token linked under Character carries HP and AC for Stat Bubbles, and initiative rolls for Owlbear's Initiative Tracker or Pretty Sordid. Rolls the GM keeps private are not sent.
 Roll history and the last-opened character are kept in each person's browser, separately for each room.
+
+## Publishing
+
+`.github/workflows/publish.yml` builds every pull request, and on each merge to `main` uploads `dist/` to https://stars.wellingtonfan.com and checks that the new files are live.
+The upload deletes anything in the site folder that isn't part of the build, except `.well-known`.
+To publish again without a merge: Actions, Publish, Run workflow.
+
+It needs two repository secrets: `DEPLOY_SSH_KEY`, a private key used only for this, and `DEPLOY_KNOWN_HOSTS`, the server's `known_hosts` lines.
+To revoke access, remove the `swn-github-deploy` line from `~/.ssh/authorized_keys` on the server.

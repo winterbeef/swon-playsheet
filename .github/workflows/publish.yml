@@ -1,0 +1,60 @@
+name: Publish
+
+# Pull requests only build. A merge to main builds and publishes.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: node build.mjs
+
+      - name: Upload to the site
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          TARGET: starsgm@stars.wellingtonfan.com:/home/starsgm/stars.wellingtonfan.com/
+        run: |
+          if [ -z "$SSH_KEY" ] || [ -z "$KNOWN_HOSTS" ]; then
+            echo "::error::Add the DEPLOY_SSH_KEY and DEPLOY_KNOWN_HOSTS repository secrets, then re-run this job. See README.md."
+            exit 1
+          fi
+          test -s dist/index.html && test -s dist/manifest.json
+          umask 077
+          keys=$(mktemp -d)
+          trap 'rm -rf "$keys"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$keys/id"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keys/known_hosts"
+          # .well-known belongs to the host's HTTPS certificate renewal.
+          # Old files go last, so the page never points at a file that isn't there.
+          rsync -rltv --chmod=D755,F644 --delay-updates --delete-after --exclude=/.well-known \
+            -e "ssh -i $keys/id -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$keys/known_hosts" \
+            dist/ "$TARGET"
+
+      - name: Check the live site
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          for f in manifest.json index.html app.js style.css; do
+            curl -fsS --retry 3 --max-time 30 "https://stars.wellingtonfan.com/$f" | cmp - "dist/$f"
+          done
+          curl -fsSI --retry 3 --max-time 30 https://stars.wellingtonfan.com/manifest.json | grep -i '^access-control-allow-origin: \*'
