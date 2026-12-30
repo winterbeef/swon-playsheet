@@ -1,4 +1,5 @@
 import { addItem, P, X, SKILLS, PSY, ATTRS, cap, catalog, item, itemName, itemText, info, setInfo, sheetOf, val, num, change, run, options, CREDIT, NOTICE } from './rules.js';
+import * as adv from './advance.js';
 import { WORLDS, worldKey, vars, planet } from './world.js';
 import { inRoom, localStore, roomStore, local, displayName } from './store.js';
 
@@ -182,11 +183,17 @@ function aboutTab(ch, s) {
   }).join('');
   const n = (f, label, v, min, max) => `<label class="f">${label}<input type="number" id="e-${f}" data-c="field" data-v="${f}" min="${min}" max="${max}" value="${v}"></label>`;
   const open = (k) => `data-d="${k}" ${ui.open.has(k) ? 'open' : ''}`;
-  return `<div class="cols"><section>${pending(s, ch)}<h2>${esc(i.goal ? 'Goal' : 'Details')}</h2>${i.goal ? `<p>${esc(i.goal)}</p>` : ''}<p>${facts}</p><h2>Class and foci</h2><div class="list">${feats}</div></section>
+  return `<div class="cols"><section>${pending(s, ch)}${growth(ch, s)}<h2>${esc(i.goal ? 'Goal' : 'Details')}</h2>${i.goal ? `<p>${esc(i.goal)}</p>` : ''}<p>${facts}</p><h2>Class and foci</h2><div class="list">${feats}</div></section>
   <section><h2>World</h2><p class="soft">Sets the colours of this sheet. Its shadow grows as hit points fall.</p><div class="grid g6 worlds">${Object.entries(WORLDS).map(([k, w]) => btn('world', planet(k, 1), k, '', `id="w-${k}" aria-label="${w.name}" title="${w.name}" aria-pressed="${k === world(ch)}"`)).join('')}</div><h2>Notes</h2><textarea id="notes" data-c="notes" rows="9" aria-label="Notes">${esc(i.notes)}</textarea>
   <details ${open('edit')}><summary>Edit numbers and level</summary><div class="grid g3" style="margin-bottom:10px">${n('level', 'Level', val(s, 'level'), 1, 20)}${n('hp.max', 'Max HP', val(s, 'hp.max'), 1, 200)}${n('xp.current', 'XP', val(s, 'xp.current'), 0, 999)}${ATTRS.map((a) => n(`attributes.${a}.score`, a.toUpperCase(), val(s, `attributes.${a}.score`), 3, 18)).join('')}</div>
-  <p class="soft">Skills: \u22121 is untrained.</p><div class="grid g3" style="margin-bottom:12px">${[...SKILLS, ...(val(s, 'effort.max') ? PSY : [])].map((k) => n(`skills.${k}.level`, cap(k), val(s, `skills.${k}.level`), -1, 4)).join('')}</div>${adder(ch, ['focus', 'technique', 'cyberware'], 'Add a focus, technique or cyberware')}</details>
+  <p class="soft">Changing the level here changes nothing else. Level up, at the top of this tab, also rolls hit points and gives skill points.</p><p class="soft">Skills: \u22121 is untrained.</p><div class="grid g3" style="margin-bottom:12px">${[...SKILLS, ...(val(s, 'effort.max') ? PSY : [])].map((k) => n(`skills.${k}.level`, cap(k), val(s, `skills.${k}.level`), -1, 4)).join('')}</div>${adder(ch, ['focus', 'technique', 'cyberware'], 'Add a focus, technique or cyberware')}</details>
   <details ${open('data')}><summary>Backup, tokens and removal</summary><p class="grid">${store.link ? btn('link', 'Link selected token', '', 'main') : ''}${btn('copy', 'Copy backup')}${btn('del', ui.sure ? 'Press again to remove for good' : 'Remove this character', '', ui.sure ? 'warn' : '')}</p>${store.link ? '<p class="soft">A linked token carries this character\u2019s HP and AC, which the Stat Bubbles extension shows on the map. Initiative rolls go to Owlbear\u2019s Initiative Tracker or Pretty Sordid.</p>' : ''}<label class="f">Restore a backup<textarea id="restore" rows="2" placeholder="Paste it here"></textarea></label><p>${btn('restore', 'Restore')}</p></details></section></div>${credit()}`;
+}
+function growth(ch, s) {
+  const level = val(s, 'level'), xp = val(s, 'xp.current'), next = val(s, 'xp.next'), ready = xp >= next, p = adv.points(s), saved = adv.credits(s), spend = Object.values(p).some(Boolean);
+  const kinds = [[p.general, 'for anything'], [p.expert, 'for non-combat skills'], [p.psychic, 'for psychic skills and techniques'], [p.training, 'for the Psychic Training discipline']].filter((x) => x[0]).map(([n, t]) => `${n} ${t}`).join(', ');
+  return `<h2>Level ${level}</h2>${level < 20 ? `<p class="soft">${xp} of ${next} XP for level ${level + 1}.${ready ? '' : ' Your GM can call for a level before then.'}</p>${btn('levelup', `Level up to ${level + 1}`, '', ready ? 'main' : '', 'id="levelup"')}` : ''}
+  ${spend || saved.length ? `<h2>Skill points</h2><p>${kinds ? `To spend: ${kinds}.` : ''}${saved.length ? ` Saved toward ${saved.map(([k, n]) => `${cap(k)}: ${n}`).join(', ')}.` : ''}</p>${spend ? `<div class="grid ${p.general || p.psychic || p.training ? 'g2' : ''}">${btn('buyskill', 'Raise a skill', '', 'main', 'id="buyskill"')}${p.general ? btn('buyattr', 'Raise an attribute', '', '', 'id="buyattr"') : ''}${val(s, 'psionics.access') !== 'none' && (p.general || p.psychic || p.training) ? btn('buytech', 'Learn a technique', '', '', 'id="buytech"') : ''}</div>` : ''}` : ''}`;
 }
 const credit = () => `<footer><p>${esc(CREDIT)}</p><p>${esc(NOTICE)}</p></footer>`;
 function pending(s, ch) {
@@ -263,6 +270,92 @@ function hpDialog(id) {
   document.body.append(d); d.showModal(); d.querySelector('[data-n="1"]').focus();
 }
 
+/* ---------- levels, foci and skill points ---------- */
+// A list to choose one thing from, or a plain question without options. Gives the choice, or null.
+function pick({ title, text = '', options, ok = 'Choose' }) {
+  return new Promise((done) => {
+    const d = document.createElement('dialog'); let out = null, group = null;
+    d.className = 'choose' + (options?.length < 3 && options[0].text ? ' plain' : ''); d.setAttribute('aria-label', title);
+    d.innerHTML = `<h3>${esc(title)}</h3>${text ? `<p class="soft">${esc(text)}</p>` : ''}${options ? `<div class="opts">${options.map((o) => `${o.group && o.group !== group ? `<h4>${esc(group = o.group)}</h4>` : ''}<label class="opt"><input type="radio" name="opt" value="${esc(o.id)}" ${o.off ? 'disabled' : ''}><span><b>${esc(o.name)}</b>${o.tag ? ` <span class="soft">${esc(o.tag)}</span>` : ''}${o.text ? `<span class="more">${rich(o.text)}</span>` : ''}</span></label>`).join('')}</div>` : ''}<div class="grid g2"><button type="button" data-k="no">Cancel</button><button type="button" class="main" data-k="ok" ${options ? 'disabled' : ''}>${esc(ok)}</button></div>`;
+    const go = d.querySelector('[data-k=ok]');
+    d.addEventListener('change', () => { go.disabled = false; });
+    d.addEventListener('click', (e) => { const k = e.target.closest('[data-k]')?.dataset.k; if (!k) return; if (k === 'ok') out = options ? d.querySelector('input:checked').value : true; d.close(); });
+    d.addEventListener('close', () => { d.remove(); done(out); });
+    document.body.append(d); d.showModal(); (d.querySelector('input:enabled') || go).focus();
+  });
+}
+// What the engine asks along the way: a focus's own pick, its bonus skill, or a free technique.
+function asker(ch, title) {
+  return (need) => {
+    const s = sheetOf(ch), skillish = need.options.every((o) => !o.includes(':'));
+    const text = need.step === 'technique' ? 'The new psychic skill level comes with a free technique.' : skillish ? 'Pick the skill. Three skill points go toward it.' : 'Pick one.';
+    return pick({ title, text, options: need.options.map((o) => skillish ? { id: o, name: cap(o), tag: bonus(s, o) } : { id: o, name: itemName(o, ch), tag: techTag(o, ch), text: itemText(o, ch) }) });
+  };
+}
+const techTag = (id, ch) => { const f = item(id, ch)?.fields; return f?.discipline ? `${cap(f.discipline)} ${f.level}` : ''; };
+function bonus(s, k) {
+  const from = val(s, `skills.${k}.level`); let to = from, left = 3 + (val(s, `skills.${k}.credit`) || 0);
+  while (to < 4 && left >= to + 2) { left -= to + 2; to++; }
+  return `${num(from)}${to > from ? ` becomes ${num(to)}` : ' stays'}${left ? `, ${left} point${left > 1 ? 's' : ''} ${to >= 4 ? 'to spend elsewhere' : 'saved'}` : ''}`;
+}
+// Says which skills a set of changes moved.
+function moved(a, b) {
+  const [s, t] = [sheetOf(a), sheetOf(b)];
+  return [...SKILLS, ...PSY].map((k) => {
+    const f = (x, y) => val(x, `skills.${k}.${y}`) || 0, up = f(t, 'level') !== f(s, 'level'), c = f(t, 'credit');
+    return up || c > f(s, 'credit') ? ` ${cap(k)} ${up ? 'is now' : 'stays at'} ${num(f(t, 'level'))}${c ? `, with ${c} point${c > 1 ? 's' : ''} saved toward it` : ''}.` : '';
+  }).join('');
+}
+// Someone else may have changed the character while a dialog was open, so the changes go on the latest copy.
+function grow(id, level, changes, note) {
+  const ch = chars[id]; if (!ch) throw new Error('This character was removed.');
+  if (val(sheetOf(ch), 'level') !== level) throw new Error('Someone changed this character\u2019s level meanwhile, so nothing was applied. Try again.');
+  const next = change(ch, changes); commit(next, note + moved(ch, next));
+}
+async function addFocus(id) {
+  const ch = me(), level = val(sheetOf(ch), 'level'), name = itemName(id), old = adv.held(ch, id);
+  if (old) {
+    if (adv.focusLevel(old) >= adv.maxLevel(id, ch)) throw new Error(`${name} is already at its highest level.`);
+    return grow(ch.id, level, adv.raiseFocus(ch, old.id), `${name} raised to level ${adv.focusLevel(old) + 1}.`);
+  }
+  let how = 'points';
+  if (item(id).fields.skill !== 'none') how = await pick({ title: name, text: 'This focus gives a bonus skill.', ok: 'Continue', options: [
+    { id: 'points', name: 'Apply the bonus skill', text: 'For a focus gained by levelling: three skill points toward the skill. Points that do not buy a level are saved toward it.' },
+    { id: 'none', name: 'Leave my skills alone', text: 'For a character whose skill numbers already include it.' }] });
+  if (!how) return;
+  const changes = how === 'none' ? adv.plainFocus(ch, id) : await adv.gainFocus(ch, id, asker(ch, name));
+  if (changes) grow(ch.id, level, changes, `Added ${name}.`);
+}
+async function levelUp() {
+  const ch = me(), s = sheetOf(ch), level = val(s, 'level'), next = level + 1; let first = [], got = '';
+  if (adv.FOCUS_LEVELS.includes(next)) {
+    const up = ch.features.filter((f) => item(f.item, ch)?.type === 'focus' && adv.focusLevel(f) < adv.maxLevel(f.item, ch));
+    const v = await pick({ title: `Level ${next}: choose a focus`, ok: 'Continue', options: [
+      ...up.map((f) => { const p = f.choices?.skill?.[0]?.option || f.choices?.discipline?.[0]?.option; return { id: 'up ' + f.id, group: 'Raise one you have', name: itemName(f.item, ch) + (p ? ` (${cap(String(p))})` : ''), tag: `to level ${adv.focusLevel(f) + 1}`, text: itemText(f.item, ch) }; }),
+      ...adv.openFoci(ch).map((id) => ({ id: 'new ' + id, group: 'Take a new one', name: itemName(id), text: itemText(id) }))] });
+    if (!v) return;
+    const id = v.slice(v.indexOf(' ') + 1);
+    if (v.startsWith('up ')) { first = adv.raiseFocus(ch, id); const f = up.find((x) => x.id === id); got = ` ${itemName(f.item, ch)} is now level ${adv.focusLevel(f) + 1}.`; }
+    else { first = await adv.gainFocus(ch, id, asker(ch, itemName(id))); got = ` Added ${itemName(id)}.`; }
+    if (!first) return;
+  }
+  if (!await pick({ title: `Level up to ${next}`, ok: 'Level up', text: `Rolls ${next}d6 for new maximum hit points, which go up by at least 1, and gives this level\u2019s skill points to spend.` })) return;
+  if (!chars[ch.id]) throw new Error('This character was removed.');
+  const base = change(chars[ch.id], first), r = await adv.levelUp(base), changes = [...first, ...r.changes];
+  const was = val(sheetOf(base), 'hp.max'), after = sheetOf(change(base, r.changes)), max = val(after, 'hp.max'), con = val(after, 'attributes.con.mod'), l = r.log[0];
+  grow(ch.id, level, changes, `Now level ${next}.${got}`);
+  const { msg } = ui;
+  show({ char: ch.id, title: `Level ${next}, maximum hit points`, total: max, sides: 6, detail: `${dice(l)}${con ? `, ${num(con)} on each` : ''}`, extra: `Was ${was}${max === was + 1 ? ', and always rises by at least 1' : ''}` });
+  ui.msg = msg; render(); // the roll clears the message, and this one carries Undo
+}
+async function purchase(title, list, act, note) {
+  const ch = me(), level = val(sheetOf(ch), 'level');
+  const v = await pick({ title, ok: 'Spend', options: [...list.filter((o) => !o.off), ...list.filter((o) => o.off)] });
+  const changes = v && await act(ch, v);
+  if (changes) grow(ch.id, level, changes, note(v));
+}
+const cost = (o) => o.why || (o.cost ? `costs ${o.cost}` : 'paid from saved points');
+
 /* ---------- import and backup ---------- */
 async function importFiles(files) {
   ui.busy = true; render();
@@ -317,9 +410,13 @@ const acts = {
   tech: (v) => { const a = sheetOf(me()).actions[+v]; const r = run(me(), a.action.slice(P.length), {}, {}, a.source ? { entry: a.entry, source: a.source } : a.entry); commit(r.ch); },
   drug: (v) => { const r = run(me(), 'use-drug', {}, {}, v), h = r.log[0]; commit(r.ch, r.outcome.result === 'failed' ? 'It fails: System Strain would pass Constitution. The dose is spent.' : h ? `Healed ${h.total}.` : 'Dose used.'); },
   qty: (v) => { const i = v.lastIndexOf(' '), id = v.slice(0, i), e = me().inventory.find((x) => x.id === id); if ((e.quantity ?? 1) + +v.slice(i) >= 0) apply([{ type: 'adjustQuantity', entry: id, by: +v.slice(i) }]); },
-  add: (v) => apply([addItem(me(), v)], `Added ${itemName(v)}.`),
+  add: (v) => item(v).type === 'focus' ? addFocus(v) : apply([addItem(me(), v)], `Added ${itemName(v)}.`),
   drop: (v) => apply([{ type: 'removeItem', entry: v }], 'Removed.'),
-  focusup: (v) => apply([{ type: 'adjustState', entry: v, key: 'level', by: 1 }], 'Focus raised.'),
+  focusup: (v) => apply(adv.raiseFocus(me(), v), 'Focus raised.'),
+  levelup: levelUp,
+  buyskill: () => purchase('Raise a skill', adv.skillPrices(sheetOf(me())).map((o) => ({ id: o.id, name: cap(o.id), tag: o.from >= 4 ? o.why : `${num(o.from)} to ${num(o.from + 1)}, ${cost(o)}`, off: !!o.why })), (ch, v) => adv.raiseSkill(ch, v, asker(ch, cap(v))), () => 'Points spent.'),
+  buyattr: () => purchase('Raise an attribute', adv.attributePrices(sheetOf(me())).map((o) => ({ id: o.id, name: o.id.toUpperCase(), tag: `${o.from} to ${o.from + 1}, ${cost(o)}`, off: !!o.why })), adv.raiseAttribute, (v) => `${v.toUpperCase()} raised by 1.`),
+  buytech: () => { const list = adv.techniquePrices(me(), sheetOf(me()), catalog); if (!list.length) throw new Error('No technique left to learn at your psychic skill levels.'); return purchase('Learn a technique', list.map((o) => ({ id: o.id, name: o.name, tag: `${cap(o.discipline)} ${o.level}, ${cost(o)}`, text: itemText(o.id), off: !!o.why })), adv.learnTechnique, (v) => `Learned ${itemName(v)}.`); },
   link: async () => { const n = await store.link(me()); say(`Linked ${n} token${n === 1 ? '' : 's'}.`); render(); },
   copy: async () => { const t = JSON.stringify(me()); try { await navigator.clipboard.writeText(t); say('Backup copied. Paste it somewhere safe.'); } catch { const r = document.getElementById('restore'); r.value = t; r.select(); say('Copying is blocked here. The backup is selected in the box below, so copy it from there.'); app.querySelector('.msg')?.remove(); return; } render(); },
   del: () => { if (!ui.sure) { ui.sure = true; return render(); } const id = cur; ui.undo.push({ ch: chars[id], id }); say(`Removed ${displayName(chars[id])}.`, true); delete chars[id]; store.remove(id); cur = Object.keys(chars)[0] || null; ui.sure = false; ui.tab = 'play'; render(); },

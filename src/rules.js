@@ -40,8 +40,11 @@ const addonNames = {
 
 // Engine 0.4.1 can't resolve fieldId() inside a `fields: { where }` target, so Specialist's extra dice
 // silently never apply. Aim the same effect at the chosen skill's field by formula instead.
+// The sheet asks for a new level's focus itself, before the level: the engine's own step can't raise a
+// Specialist focus, only add another one.
 const core = {
   ...swn,
+  rules: { ...swn.rules, actions: swn.rules.actions.map((a) => a.id !== 'level-up' ? a : { ...a, steps: a.steps.filter((s) => s.id !== 'focus') }) },
   content: swn.content.map((c) => c.id !== 'foci.specialist' ? c : {
     ...c,
     choices: c.choices.map((ch) => ({ ...ch, effects: ch.effects.map((e) => ({ ...e, target: { formula: "fieldId('skills.{skill}.dice', pick.value)" } })) })),
