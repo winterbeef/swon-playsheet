@@ -6,6 +6,11 @@ import { sheetOf, val, info } from './rules.js';
 export const ID = 'com.illuminoid.swn-play-sheet';
 const CHAR = ID + '/char/', LINK = ID + '/character', ROLL = ID + '/roll';
 const BUBBLES = 'com.owlbear-rodeo-bubbles-extension/metadata'; // Stat Bubbles reads HP and AC from here
+// Both trackers list any image token carrying { count, active } here, and ignore each other's key.
+const TRACKERS = [
+  ['rodeo.owlbear.initiative-tracker/metadata', {}], // Owlbear's Initiative Tracker
+  ['com.pretty-initiative/metadata', { group: 0 }], // Pretty Sordid; group 0 is the players' side
+];
 const ROOM_LIMIT = 16000; // bytes for a whole room, shared with every other extension
 
 const b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); };
@@ -86,6 +91,16 @@ export async function roomStore() {
     onRole(f) { OBR.player.onChange((p) => f(p.role)); },
     roll(r) { OBR.broadcast.sendMessage(ROLL, r, { destination: 'ALL' }).catch(() => {}); },
     onRoll(f) { OBR.broadcast.onMessage(ROLL, (e) => f(e.data)); },
+    // Puts a roll on this character's linked tokens. Returns how many, or null with no scene open.
+    async initiative(id, total) {
+      if (!(await OBR.scene.isReady())) return null;
+      const linked = await OBR.scene.items.getItems((i) => i.type === 'IMAGE' && i.metadata[LINK] === id);
+      // Whose turn it is belongs to the tracker, so a token already in the order keeps its place there.
+      if (linked.length) await OBR.scene.items.updateItems(linked, (list) => list.forEach((i) => {
+        for (const [key, first] of TRACKERS) i.metadata[key] = { active: false, ...first, ...(i.metadata[key] || {}), count: String(total) };
+      }));
+      return linked.length;
+    },
     async link(ch) {
       const picked = await OBR.player.getSelection();
       if (!picked?.length) throw new Error('Select a token on the map first, then press Link token.');

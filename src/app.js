@@ -64,6 +64,15 @@ function rollSave(save) {
 function rollInit() {
   const r = run(me(), 'initiative'), l = r.log[0], rolls = l.rolls?.map((x) => x.total).join(' and ');
   show({ char: cur, title: 'Initiative', total: l.total, sides: 8, detail: rolls ? `best of ${rolls}` : `${dice(l)} ${num(flat(l))}`, extra: '' }); render();
+  if (store.initiative && !ui.quiet) track(me(), l.total);
+}
+async function track(ch, total) {
+  let text;
+  try {
+    // Say it once: a table without a tracker does not need telling on every roll.
+    if (await store.initiative(ch.id, total) === 0 && !ui.unlinked) { ui.unlinked = true; text = `${displayName(ch)} has no linked token on this map, so the roll did not reach an initiative tracker. Link one under Character.`; }
+  } catch { text = `Owlbear did not let you change ${displayName(ch)}\u2019s token, so enter ${total} in the initiative tracker by hand.`; }
+  if (text) { say(text); renderQuietly(); }
 }
 function attack(entry) {
   const ch = me(), s = sheetOf(ch), e = weapons(ch, s).find((w) => w.id === entry), f = item(e.item, ch).fields;
@@ -177,7 +186,7 @@ function aboutTab(ch, s) {
   <section><h2>World</h2><p class="soft">Sets the colours of this sheet. Its shadow grows as hit points fall.</p><div class="grid g6 worlds">${Object.entries(WORLDS).map(([k, w]) => btn('world', planet(k, 1), k, '', `id="w-${k}" aria-label="${w.name}" title="${w.name}" aria-pressed="${k === world(ch)}"`)).join('')}</div><h2>Notes</h2><textarea id="notes" data-c="notes" rows="9" aria-label="Notes">${esc(i.notes)}</textarea>
   <details ${open('edit')}><summary>Edit numbers and level</summary><div class="grid g3" style="margin-bottom:10px">${n('level', 'Level', val(s, 'level'), 1, 20)}${n('hp.max', 'Max HP', val(s, 'hp.max'), 1, 200)}${n('xp.current', 'XP', val(s, 'xp.current'), 0, 999)}${ATTRS.map((a) => n(`attributes.${a}.score`, a.toUpperCase(), val(s, `attributes.${a}.score`), 3, 18)).join('')}</div>
   <p class="soft">Skills: \u22121 is untrained.</p><div class="grid g3" style="margin-bottom:12px">${[...SKILLS, ...(val(s, 'effort.max') ? PSY : [])].map((k) => n(`skills.${k}.level`, cap(k), val(s, `skills.${k}.level`), -1, 4)).join('')}</div>${adder(ch, ['focus', 'technique', 'cyberware'], 'Add a focus, technique or cyberware')}</details>
-  <details ${open('data')}><summary>Backup, tokens and removal</summary><p class="grid">${store.link ? btn('link', 'Link selected token', '', 'main') : ''}${btn('copy', 'Copy backup')}${btn('del', ui.sure ? 'Press again to remove for good' : 'Remove this character', '', ui.sure ? 'warn' : '')}</p>${store.link ? '<p class="soft">A linked token carries this character\u2019s HP and AC. Install the Stat Bubbles extension to see them on the map.</p>' : ''}<label class="f">Restore a backup<textarea id="restore" rows="2" placeholder="Paste it here"></textarea></label><p>${btn('restore', 'Restore')}</p></details></section></div>${credit()}`;
+  <details ${open('data')}><summary>Backup, tokens and removal</summary><p class="grid">${store.link ? btn('link', 'Link selected token', '', 'main') : ''}${btn('copy', 'Copy backup')}${btn('del', ui.sure ? 'Press again to remove for good' : 'Remove this character', '', ui.sure ? 'warn' : '')}</p>${store.link ? '<p class="soft">A linked token carries this character\u2019s HP and AC, which the Stat Bubbles extension shows on the map. Initiative rolls go to Owlbear\u2019s Initiative Tracker or Pretty Sordid.</p>' : ''}<label class="f">Restore a backup<textarea id="restore" rows="2" placeholder="Paste it here"></textarea></label><p>${btn('restore', 'Restore')}</p></details></section></div>${credit()}`;
 }
 const credit = () => `<footer><p>${esc(CREDIT)}</p><p>${esc(NOTICE)}</p></footer>`;
 function pending(s, ch) {
