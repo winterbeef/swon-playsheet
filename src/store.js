@@ -24,6 +24,7 @@ export function localStore() {
   const chars = local.get('chars', {});
   return {
     kind: 'browser', role: 'SOLO', player: '',
+    keys: { log: 'log', mine: 'mine/solo' },
     load: async () => chars,
     save(ch) { chars[ch.id] = ch; if (!local.set('chars', chars)) throw new Error('This browser is not keeping data. Use Back up before you close the page.'); },
     remove(id) { delete chars[id]; local.set('chars', chars); },
@@ -68,6 +69,8 @@ export async function roomStore() {
   const bubble = (i, ch) => { const s = sheetOf(ch); return { ...(i.metadata[BUBBLES] || {}), health: val(s, 'hp.current'), 'max health': val(s, 'hp.max'), 'armor class': val(s, 'ac.advanced') }; };
   return {
     kind: 'room', role, player,
+    // The roll history and last-opened character stay in this browser, apart for each room.
+    keys: { log: 'log/' + OBR.room.id, mine: 'mine/' + OBR.room.id },
     load: async () => read(await OBR.room.getMetadata()),
     save(ch) { pending.set(ch.id, ch); clearTimeout(timer); timer = setTimeout(flush, 350); },
     remove(id) { pending.set(id, null); clearTimeout(timer); flush(); },

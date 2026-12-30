@@ -15,7 +15,7 @@ const phase = {};
 function orb(ch, s, cls) { const lit = litOf(s), k = ch.id + cls, from = phase[k] ?? lit; phase[k] = lit; return planet(world(ch), lit, { from, cls }); }
 
 let store, chars = {}, cur = null;
-const ui = { tab: 'play', skill: null, mod: 0, ac: '', atkMod: 0, burst: {}, situ: {}, log: local.get('log', []), result: null, msg: null, report: null, undo: [], find: '', open: new Set(), quiet: false, role: 'SOLO', adding: false, dialog: null };
+const ui = { tab: 'play', skill: null, mod: 0, ac: '', atkMod: 0, burst: {}, situ: {}, log: [], result: null, msg: null, report: null, undo: [], find: '', open: new Set(), quiet: false, role: 'SOLO', adding: false, dialog: null };
 const me = () => chars[cur];
 const D = (f) => P + f;
 const isGM = () => ui.role === 'GM';
@@ -45,7 +45,7 @@ function record(r) {
   if (!r || typeof r.id !== 'string' || ui.log.some((x) => x.id === r.id)) return;
   const s = (x, n) => String(x ?? '').slice(0, n);
   ui.log.unshift({ id: r.id, at: +r.at || Date.now(), who: s(r.who, 60), title: s(r.title, 80), total: s(r.total, 12), detail: s(r.detail, 300), extra: s(r.extra, 200) });
-  ui.log.length = Math.min(ui.log.length, 60); local.set('log', ui.log);
+  ui.log.length = Math.min(ui.log.length, 60); local.set(store.keys.log, ui.log);
 }
 function rollSkill(skill, attribute, reroll) {
   let ch = me(); const mod = reroll ? reroll.mod : ui.mod;
@@ -285,7 +285,7 @@ function restore() {
     ui.adding = false; cur = ch.id; commit(ch, `Restored ${displayName(ch)}.`); choose(ch.id); render();
   } catch { say('That is not a backup from this sheet.'); render(); }
 }
-function choose(id) { cur = id; ui.sure = false; ui.adding = false; ui.skill = null; ui.mod = ui.atkMod = 0; ui.situ = {}; local.set('mine/' + (store.kind === 'room' ? 'room' : 'solo'), id); }
+function choose(id) { cur = id; ui.sure = false; ui.adding = false; ui.skill = null; ui.mod = ui.atkMod = 0; ui.situ = {}; local.set(store.keys.mine, id); }
 
 /* ---------- events ---------- */
 const acts = {
@@ -352,12 +352,13 @@ addEventListener('drop', (e) => { e.preventDefault(); const f = [...e.dataTransf
 
 async function start() {
   store = inRoom ? await roomStore() : localStore();
+  ui.log = local.get(store.keys.log, []);
   chars = await store.load(); ui.role = store.role;
   if (!inRoom && !Object.keys(chars).length) {
     // A private copy may ship with a party beside it. The public build has none.
     try { const r = await fetch('./party.json'); if (r.ok) for (const c of await r.json()) chars[c.id] = c; } catch {}
   }
-  const mine = local.get('mine/' + (inRoom ? 'room' : 'solo'));
+  const mine = local.get(store.keys.mine);
   cur = chars[mine] ? mine : inRoom ? null : Object.keys(chars)[0] || null;
   store.onChars((c) => { chars = c; if (cur && !chars[cur]) cur = null; renderQuietly(); });
   store.onRoll((r) => { record(r); if (ui.tab === 'log') renderQuietly(); });
