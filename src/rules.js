@@ -13,11 +13,6 @@ export const NOTICE = swn.manifest.notices['not-affiliated'];
 const tk = (id, damage, extra) => ({
   id: 'weapons.' + id, type: 'weapon',
   fields: { damage, skill: 'telekinesis', attribute: 'dex', advanced: true, enc: 0, techLevel: 4, ...extra },
-  // Dexterity, Wisdom or Constitution, whichever is best.
-  effects: ['hit', 'damage'].map((key) => ({
-    target: { computed: key, from: 'self' }, op: 'add',
-    value: 'max(0, max(attributes.wis.mod, attributes.con.mod) - attributes.dex.mod)',
-  })),
 });
 export const addon = {
   manifest: { id: 'swn-play', version: '1.0.0', specVersion: '0.4.0', license: 'mechanics-only', defaultLanguage: 'en', dependencies: { 'swn-revised': '^0.3.0' } },
@@ -37,14 +32,24 @@ const addonNames = {
   'weapons.tk-bolt': 'Telekinetic Bolt', 'weapons.tk-small': 'Small Telekinetic Weapon',
   'weapons.tk-medium': 'Medium Telekinetic Weapon', 'weapons.tk-large': 'Large Telekinetic Weapon', 'armor.tk-armor': 'Telekinetic Armor',
 };
+// Descriptions for add-on entries, by the same ids.
+const addonText = {};
+// Telekinetic gear is made on the spot, so it is always to hand.
+export const conjured = (id) => id === X + 'armor.tk-armor' || (id.startsWith(X) && items.get(id)?.fields?.skill === 'telekinesis');
 
 // Engine 0.4.1 can't resolve fieldId() inside a `fields: { where }` target, so Specialist's extra dice
 // silently never apply. Aim the same effect at the chosen skill's field by formula instead.
+// Telekinetic weapons use Dexterity, Wisdom or Constitution, whichever is best. The engine has no effect that
+// can change a weapon's own numbers, so the choice goes into the weapon formula.
+const { weapon } = swn.rules.contentTypes, { attributeMod } = weapon.computed;
+const contentTypes = { ...swn.rules.contentTypes, weapon: { ...weapon, computed: { ...weapon.computed, attributeMod: {
+  ...attributeMod, formula: `item.skill == 'telekinesis' ? max(attributes.dex.mod, attributes.wis.mod, attributes.con.mod) : (${attributeMod.formula})`,
+} } } };
 // The sheet asks for a new level's focus itself, before the level: the engine's own step can't raise a
 // Specialist focus, only add another one.
 const core = {
   ...swn,
-  rules: { ...swn.rules, actions: swn.rules.actions.map((a) => a.id !== 'level-up' ? a : { ...a, steps: a.steps.filter((s) => s.id !== 'focus') }) },
+  rules: { ...swn.rules, contentTypes, actions: swn.rules.actions.map((a) => a.id !== 'level-up' ? a : { ...a, steps: a.steps.filter((s) => s.id !== 'focus') }) },
   content: swn.content.map((c) => c.id !== 'foci.specialist' ? c : {
     ...c,
     choices: c.choices.map((ch) => ({ ...ch, effects: ch.effects.map((e) => ({ ...e, target: { formula: "fieldId('skills.{skill}.dice', pick.value)" } })) })),
@@ -76,7 +81,7 @@ export function itemName(id, ch) {
 }
 export function itemText(id, ch) {
   const bare = id.slice(id.indexOf(':') + 1);
-  const t = id.startsWith('homebrew:') ? ch?.homebrew?.i18n?.en?.[bare + '.description'] : id.startsWith(P) ? en[bare + '.description'] : '';
+  const t = id.startsWith('homebrew:') ? ch?.homebrew?.i18n?.en?.[bare + '.description'] : id.startsWith(P) ? en[bare + '.description'] : addonText[bare];
   return t || '';
 }
 
@@ -106,6 +111,18 @@ export function run(ch, action, params = {}, situational = {}, entry) {
   if (r.status !== 'finished') throw new Error((r.errors || []).map((e) => e.code).join(', ') || 'The action did not finish');
   const own = r.proposedChanges.filter((p) => p.to === 'self').map((p) => p.change);
   return { ch: own.length ? change(ch, own) : ch, outcome: r.outcome, log: r.log.filter((l) => l.kind === 'dice') };
+}
+// What an attack adds to hit and rolls for damage, with every effect on those rolls counted. The dice are
+// fixed at their highest, so the answer never varies. Undefined when the weapon can't attack now.
+const highest = (count, sides) => Array(count).fill(sides === 'F' ? 1 : sides), totals = new WeakMap();
+export function attackTotals(ch, entry) {
+  if (!totals.has(ch)) totals.set(ch, new Map());
+  const seen = totals.get(ch); if (seen.has(entry)) return seen.get(entry);
+  const r = startAction(ruleset, ch, { action: { id: P + 'attack', entry }, params: { targetAc: 0 }, policy: { dice: 'auto', choices: 'auto', allocations: 'auto' } }, highest);
+  const of = (step) => r.log?.find((l) => l.kind === 'dice' && l.step === step)?.items, hit = of('roll'), damage = of('damage');
+  const flat = (l) => l.reduce((n, i) => n + (i.kind === 'flat' ? i.value : 0), 0);
+  const out = r.status === 'finished' && hit && damage ? { hit: flat(hit), damage: flat(damage), dice: damage.filter((i) => i.kind === 'dice').map((i) => `${i.count}d${i.sides}`).join(' + ') } : undefined;
+  seen.set(entry, out); return out;
 }
 export const options = (ch, path) => listOptions(ruleset, ch, path);
 

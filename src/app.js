@@ -1,4 +1,4 @@
-import { addItem, P, X, SKILLS, PSY, ATTRS, cap, catalog, item, itemName, itemText, info, setInfo, sheetOf, val, num, change, run, options, CREDIT, NOTICE } from './rules.js';
+import { addItem, P, X, SKILLS, PSY, ATTRS, cap, catalog, item, itemName, itemText, info, setInfo, sheetOf, val, num, change, run, attackTotals, options, CREDIT, NOTICE } from './rules.js';
 import * as adv from './advance.js';
 import { WORLDS, worldKey, vars, planet } from './world.js';
 import { inRoom, localStore, roomStore, local, displayName } from './store.js';
@@ -121,9 +121,10 @@ function playTab(ch, s) {
   const saves = ['physical', 'evasion', 'mental'].map((k) => btn('save', `<b>${val(s, 'saves.' + k)}+</b><span>${cap(k)}</span>`, k, 'tile', `id="save-${k}" aria-label="Roll ${cap(k)} save, ${val(s, 'saves.' + k)} or higher"`)).join('') + btn('init', '<b>1d8</b><span>Initiative</span>', '', 'tile', 'id="init" aria-label="Roll initiative"');
   const atk = list.map((e) => {
     const f = item(e.item, ch).fields, q = c[e.id] || {}, loaded = f.magazine ? (e.state?.loaded ?? f.magazine) : null;
+    const all = attackTotals(ch, e.id), hit = all ? all.hit : q.hit;
     const dmg = String(f.damage).replace(/\s*([+-])\s*(\d+)$/, (m, g, n) => { const t = +(g + n) + q.damage; return t ? num(t) : ''; });
-    const shown = /[+\u2212]\d+$/.test(dmg) || /[+-]\s*\d+$/.test(f.damage) ? dmg : dmg + (q.damage ? num(q.damage) : '');
-    return `<div class="atk">${btn('attack', num(q.hit), e.id, 'main', `id="atk-${esc(e.id)}" aria-label="Attack with ${esc(itemName(e.item, ch))}, ${num(q.hit)}" ${loaded === 0 ? 'disabled' : ''}`)}
+    const shown = all ? all.dice + (all.damage ? num(all.damage) : '') : /[+\u2212]\d+$/.test(dmg) || /[+-]\s*\d+$/.test(f.damage) ? dmg : dmg + (q.damage ? num(q.damage) : '');
+    return `<div class="atk">${btn('attack', num(hit), e.id, 'main', `id="atk-${esc(e.id)}" aria-label="Attack with ${esc(itemName(e.item, ch))}, ${num(hit)}" ${loaded === 0 ? 'disabled' : ''}`)}
     <div><h3>${esc(itemName(e.item, ch))}</h3><span class="soft">${shown} damage${q.shock ? `, Shock ${q.shock}${val(s, 'shock.anyAc') && f.skill !== 'shoot' ? '' : ` vs AC ${f.shockAc}`}` : ''}${f.range ? `, ${f.range}/${f.maxRange} m` : ''}</span></div>
     ${f.magazine ? `<div class="ammo"><div><div class="ticks" aria-hidden="true">${Array.from({ length: Math.min(f.magazine, 40) }, (_, i) => `<i class="${i < Math.ceil(loaded * Math.min(1, 40 / f.magazine)) ? 'on' : ''}"></i>`).join('')}</div><span class="soft">${loaded} of ${f.magazine} shots</span></div>${f.burst ? `<label class="chip"><input type="checkbox" id="burst-${esc(e.id)}" data-c="burst" data-v="${esc(e.id)}" ${ui.burst[e.id] && loaded >= 3 ? 'checked' : ''} ${loaded < 3 ? 'disabled' : ''}>Burst</label>` : ''}${btn('reload', 'Reload', e.id, '', `id="rl-${esc(e.id)}" ${loaded === f.magazine ? 'disabled' : ''}`)}</div>` : ''}</div>`;
   }).join('');
