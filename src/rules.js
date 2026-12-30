@@ -32,12 +32,15 @@ export const addon = {
       fields: { damage: '2d6 + 3', skill: 'shoot', attribute: 'dex', range: 100, maxRange: 300, magazine: 6, ammo: 'rounds', advanced: true, enc: 1, techLevel: 4 },
       effects: [{ target: { rolls: ['attack'], from: 'self' }, op: 'add', value: 1 }],
     },
+    // Pretech clothing. Its self-stabilizing at 0 HP has no switch on the sheet: the GM applies it.
+    { id: 'armor.executive-security-suit', type: 'armor', fields: { ac: 15, category: 'street', enc: 0, techLevel: 5 } },
   ],
 };
 const addonNames = {
   'weapons.tk-bolt': 'Telekinetic Bolt', 'weapons.tk-small': 'Small Telekinetic Weapon',
   'weapons.tk-medium': 'Medium Telekinetic Weapon', 'weapons.tk-large': 'Large Telekinetic Weapon', 'armor.tk-armor': 'Telekinetic Armor',
   'weapons.omnipresence-limited-wrist-pistol': 'Omnipresence Limited Wrist Pistol',
+  'armor.executive-security-suit': 'Executive Security Suit',
 };
 // Descriptions for add-on entries, by the same ids.
 const addonText = {};
