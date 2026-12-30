@@ -275,7 +275,7 @@ function hpDialog(id) {
 function pick({ title, text = '', options, ok = 'Choose' }) {
   return new Promise((done) => {
     const d = document.createElement('dialog'); let out = null, group = null;
-    d.className = 'choose' + (options?.length < 3 && options[0].text ? ' plain' : ''); d.setAttribute('aria-label', title);
+    d.className = 'choose'; d.setAttribute('aria-label', title);
     d.innerHTML = `<h3>${esc(title)}</h3>${text ? `<p class="soft">${esc(text)}</p>` : ''}${options ? `<div class="opts">${options.map((o) => `${o.group && o.group !== group ? `<h4>${esc(group = o.group)}</h4>` : ''}<label class="opt"><input type="radio" name="opt" value="${esc(o.id)}" ${o.off ? 'disabled' : ''}><span><b>${esc(o.name)}</b>${o.tag ? ` <span class="soft">${esc(o.tag)}</span>` : ''}${o.text ? `<span class="more">${rich(o.text)}</span>` : ''}</span></label>`).join('')}</div>` : ''}<div class="grid g2"><button type="button" data-k="no">Cancel</button><button type="button" class="main" data-k="ok" ${options ? 'disabled' : ''}>${esc(ok)}</button></div>`;
     const go = d.querySelector('[data-k=ok]');
     d.addEventListener('change', () => { go.disabled = false; });
@@ -288,7 +288,7 @@ function pick({ title, text = '', options, ok = 'Choose' }) {
 function asker(ch, title) {
   return (need) => {
     const s = sheetOf(ch), skillish = need.options.every((o) => !o.includes(':'));
-    const text = need.step === 'technique' ? 'The new psychic skill level comes with a free technique.' : skillish ? 'Pick the skill. Three skill points go toward it.' : 'Pick one.';
+    const text = need.step === 'technique' ? 'The new psychic skill level comes with a free technique.' : skillish ? 'You get this focus, and a free skill comes with it. Which one?' : 'Pick one.';
     return pick({ title, text, options: need.options.map((o) => skillish ? { id: o, name: cap(o), tag: bonus(s, o) } : { id: o, name: itemName(o, ch), tag: techTag(o, ch), text: itemText(o, ch) }) });
   };
 }
@@ -296,7 +296,8 @@ const techTag = (id, ch) => { const f = item(id, ch)?.fields; return f?.discipli
 function bonus(s, k) {
   const from = val(s, `skills.${k}.level`); let to = from, left = 3 + (val(s, `skills.${k}.credit`) || 0);
   while (to < 4 && left >= to + 2) { left -= to + 2; to++; }
-  return `${num(from)}${to > from ? ` becomes ${num(to)}` : ' stays'}${left ? `, ${left} point${left > 1 ? 's' : ''} ${to >= 4 ? 'to spend elsewhere' : 'saved'}` : ''}`;
+  const now = from < 0 ? 'untrained' : from;
+  return `${to > from ? `${now} becomes ${to}` : `stays at ${now}`}${left ? `, with ${left} skill point${left > 1 ? 's' : ''} left over ${to >= 4 ? 'to spend elsewhere' : `toward ${to + 1}`}` : ''}`;
 }
 // Says which skills a set of changes moved.
 function moved(a, b) {
@@ -318,12 +319,17 @@ async function addFocus(id) {
     if (adv.focusLevel(old) >= adv.maxLevel(id, ch)) throw new Error(`${name} is already at its highest level.`);
     return grow(ch.id, level, adv.raiseFocus(ch, old.id), `${name} raised to level ${adv.focusLevel(old) + 1}.`);
   }
-  let how = 'points';
-  if (item(id).fields.skill !== 'none') how = await pick({ title: name, text: 'This focus gives a bonus skill.', ok: 'Continue', options: [
-    { id: 'points', name: 'Apply the bonus skill', text: 'For a focus gained by levelling: three skill points toward the skill. Points that do not buy a level are saved toward it.' },
-    { id: 'none', name: 'Leave my skills alone', text: 'For a character whose skill numbers already include it.' }] });
-  if (!how) return;
-  const changes = how === 'none' ? adv.plainFocus(ch, id) : await adv.gainFocus(ch, id, asker(ch, name));
+  const ask = asker(ch, name), skill = item(id).fields.skill; let how = null;
+  if (skill !== 'none') {
+    // Look ahead at what the engine would ask, so one question covers which skill and whether to raise it.
+    let list = [skill]; await adv.gainFocus(ch, id, (need) => { list = need.options; return null; });
+    const s = sheetOf(ch);
+    how = await pick({ title: name, ok: 'Add focus', text: 'You get this focus either way. It also comes with a free skill.', options: [
+      ...list.map((k) => k === 'chosen' ? { id: k, name: 'Raise its skill' } : { id: k, name: `Raise ${cap(k)}`, tag: bonus(s, k) }),
+      { id: 'none', name: 'Don\u2019t raise a skill', tag: 'my numbers already include it' }] });
+    if (!how) return;
+  }
+  const changes = how === 'none' ? adv.plainFocus(ch, id) : await adv.gainFocus(ch, id, (need) => need.options.includes(how) ? how : ask(need));
   if (changes) grow(ch.id, level, changes, `Added ${name}.`);
 }
 async function levelUp() {
