@@ -1,6 +1,6 @@
 // Growing a character: focus picks with their bonus skills, new levels, and spending skill points.
 import { startAction, continueAction } from '@opencharacter/engine';
-import { P, SKILLS, PSY, ATTRS, ruleset, item, itemName, addItem, change, sheetOf, val } from './rules.js';
+import { P, SKILLS, PSY, ATTRS, ruleset, item, itemName, addItem, change, info, setInfo, sheetOf, val } from './rules.js';
 
 export const FOCUS_LEVELS = [2, 5, 7, 10];
 const NEEDS_LEVEL = [1, 1, 3, 6, 9]; // the character level each skill level needs, and each attribute boost
@@ -35,7 +35,7 @@ export function raiseFocus(ch, entry) {
   // Psychic Training's second level also gives a training point for each level already gained.
   const back = val(sheetOf(ch), 'level') - 1;
   if (f.item === PT && to === 2 && back > 0) changes.push({ type: 'adjust', field: P + 'skillPoints.training', by: back });
-  return changes;
+  return { changes, grant: { entry, training: changes[1]?.by || 0 } };
 }
 // A focus taken on advancement: three skill points toward its bonus skill (rulebook p. 57).
 export async function gainFocus(ch, id, ask) {
@@ -44,9 +44,54 @@ export async function gainFocus(ch, id, ask) {
     if (!need.options.includes(id)) throw new Error(`The rules do not let this character take ${itemName(id, ch)}.`);
     return id;
   });
-  return r?.changes ?? null;
+  if (!r) return null;
+  // Read back what came with the focus, so that removing it can undo it.
+  const grant = { entry: '', points: 0, general: 0, techs: [] };
+  for (const c of r.changes) {
+    const skill = c.type === 'set' && c.field.match(/:skills\.(\w+)\.(?:level|credit)$/)?.[1];
+    if (skill) grant.skill = skill;
+    else if (c.type === 'adjust' && c.field === P + 'skillPoints.general') grant.general = c.by;
+    else if (c.type === 'addItem') { if (c.entry.item === id) grant.entry = c.entry.id; else grant.techs.push(c.entry.id); }
+  }
+  if (grant.skill) grant.points = 3 - grant.general;
+  return { changes: r.changes, grant };
 }
-export const plainFocus = (ch, id) => [addItem(ch, id)];
+export function plainFocus(ch, id) {
+  const add = addItem(ch, id);
+  return { changes: [add], grant: { entry: add.entry.id, points: 0 } };
+}
+
+// What each focus gave, kept with the character. A focus without a record came from a PDF or an older version.
+export const grantOf = (ch, entry) => info(ch).grants?.[entry];
+export function noteGrant(ch, { entry, ...grant }) {
+  const all = info(ch).grants || {};
+  // A raise adds only training points. It must not pass for a record of the focus's first level.
+  const old = all[entry] || ('points' in grant ? {} : { unknown: true });
+  return setInfo(ch, { grants: { ...all, [entry]: { ...old, ...grant } } });
+}
+export function dropGrant(ch, entry) {
+  if (!grantOf(ch, entry)) return ch;
+  const { [entry]: _, ...grants } = info(ch).grants;
+  return setInfo(ch, { grants });
+}
+// Everything a skill has had put into it, less some points: the level the rest buys, and what is left over.
+// So a skill raised further since keeps what the player paid for.
+export function lowered(s, k, points) {
+  let left = Math.max(0, spent(val(s, `skills.${k}.level`)) + v0(s, `skills.${k}.credit`) - points), level = -1;
+  while (level < 4 && left >= level + 2) { left -= level + 2; level++; }
+  return { level, credit: left };
+}
+const spent = (level) => (level + 1) * (level + 2) / 2;
+export function removeFocus(ch, entry, grant = {}) {
+  const s = sheetOf(ch), changes = [{ type: 'removeItem', entry }], p = points(s);
+  if (grant.skill && grant.points) {
+    const to = lowered(s, grant.skill, grant.points);
+    for (const [f, v] of Object.entries(to)) if (v !== (val(s, `skills.${grant.skill}.${f}`) || 0)) changes.push({ type: 'set', field: P + `skills.${grant.skill}.${f}`, value: v });
+  }
+  for (const k of ['general', 'training']) { const by = Math.min(grant[k] || 0, p[k]); if (by) changes.push({ type: 'adjust', field: P + 'skillPoints.' + k, by: -by }); }
+  for (const id of grant.techs || []) if (ch.features.some((f) => f.id === id)) changes.push({ type: 'removeItem', entry: id });
+  return changes;
+}
 
 // The engine only levels a character with enough XP. The table may decide otherwise, so lend it the XP.
 export async function levelUp(ch) {

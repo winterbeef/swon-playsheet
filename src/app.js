@@ -303,21 +303,50 @@ function bonus(s, k) {
 function moved(a, b) {
   const [s, t] = [sheetOf(a), sheetOf(b)];
   return [...SKILLS, ...PSY].map((k) => {
-    const f = (x, y) => val(x, `skills.${k}.${y}`) || 0, up = f(t, 'level') !== f(s, 'level'), c = f(t, 'credit');
-    return up || c > f(s, 'credit') ? ` ${cap(k)} ${up ? 'is now' : 'stays at'} ${num(f(t, 'level'))}${c ? `, with ${c} point${c > 1 ? 's' : ''} saved toward it` : ''}.` : '';
+    const f = (x, y) => val(x, `skills.${k}.${y}`) || 0, l = f(t, 'level'), same = l === f(s, 'level'), c = f(t, 'credit');
+    return same && c === f(s, 'credit') ? '' : ` ${cap(k)} ${same ? 'stays at' : 'is now'} ${l < 0 ? 'untrained' : l}${c ? `, with ${c} point${c > 1 ? 's' : ''} saved toward it` : ''}.`;
   }).join('');
 }
 // Someone else may have changed the character while a dialog was open, so the changes go on the latest copy.
-function grow(id, level, changes, note) {
+function grow(id, level, changes, note, grant) {
   const ch = chars[id]; if (!ch) throw new Error('This character was removed.');
   if (val(sheetOf(ch), 'level') !== level) throw new Error('Someone changed this character\u2019s level meanwhile, so nothing was applied. Try again.');
-  const next = change(ch, changes); commit(next, note + moved(ch, next));
+  let next = change(ch, changes); if (grant) next = adv.noteGrant(next, grant);
+  commit(next, note + moved(ch, next));
+}
+const raise = (ch, entry, note) => { const r = adv.raiseFocus(ch, entry); grow(ch.id, val(sheetOf(ch), 'level'), r.changes, note, r.grant); };
+const skillsOf = (f, ch) => {
+  const k = item(f.item, ch).fields.skill, chosen = f.choices?.skill?.[0]?.option || f.choices?.discipline?.[0]?.option;
+  return { 'punch-or-stab': ['punch', 'stab'], 'any-combat': ['punch', 'shoot', 'stab'], chosen: chosen ? [chosen] : [], none: [] }[k] || (k ? [k] : []);
+};
+async function dropFeature(entry) {
+  const ch = me(), f = ch.features.find((x) => x.id === entry), level = val(sheetOf(ch), 'level');
+  if (item(f.item, ch)?.type !== 'focus') return apply([{ type: 'removeItem', entry }], 'Removed.');
+  const name = itemName(f.item, ch); let grant = adv.grantOf(ch, entry);
+  if (!grant || grant.unknown) {
+    // Nothing says whether this focus raised a skill here, so ask before lowering one.
+    const s = sheetOf(ch), list = skillsOf(f, ch).filter((k) => val(s, `skills.${k}.level`) >= 0 || val(s, `skills.${k}.credit`));
+    if (list.length) {
+      const k = await pick({ title: `Remove ${name}`, ok: 'Remove focus', text: 'The sheet has no record of which skill this focus raised. Lower one now?', options: [
+        ...list.map((x) => ({ id: x, name: `Lower ${cap(x)}`, tag: drop(s, x) })), { id: 'none', name: 'Leave my skills alone' }] });
+      if (!k) return;
+      if (k !== 'none') grant = { ...grant, skill: k, points: 3 };
+    }
+  }
+  const now = chars[ch.id]; if (!now?.features.some((x) => x.id === entry)) throw new Error('This focus is already gone.');
+  if (val(sheetOf(now), 'level') !== level) throw new Error('Someone changed this character\u2019s level meanwhile, so nothing was applied. Try again.');
+  const next = adv.dropGrant(change(now, adv.removeFocus(now, entry, grant)), entry);
+  commit(next, `Removed ${name}.` + moved(now, next));
+}
+function drop(s, k) {
+  const say1 = (l) => l < 0 ? 'untrained' : l, from = val(s, `skills.${k}.level`), to = adv.lowered(s, k, 3);
+  return `${to.level === from ? `stays at ${say1(from)}` : `${say1(from)} becomes ${say1(to.level)}`}${to.credit ? `, with ${to.credit} skill point${to.credit > 1 ? 's' : ''} saved toward ${to.level + 1}` : ''}`;
 }
 async function addFocus(id) {
   const ch = me(), level = val(sheetOf(ch), 'level'), name = itemName(id), old = adv.held(ch, id);
   if (old) {
     if (adv.focusLevel(old) >= adv.maxLevel(id, ch)) throw new Error(`${name} is already at its highest level.`);
-    return grow(ch.id, level, adv.raiseFocus(ch, old.id), `${name} raised to level ${adv.focusLevel(old) + 1}.`);
+    return raise(ch, old.id, `${name} raised to level ${adv.focusLevel(old) + 1}.`);
   }
   const ask = asker(ch, name), skill = item(id).fields.skill; let how = null;
   if (skill !== 'none') {
@@ -329,11 +358,11 @@ async function addFocus(id) {
       { id: 'none', name: 'Don\u2019t raise a skill', tag: 'my numbers already include it' }] });
     if (!how) return;
   }
-  const changes = how === 'none' ? adv.plainFocus(ch, id) : await adv.gainFocus(ch, id, (need) => need.options.includes(how) ? how : ask(need));
-  if (changes) grow(ch.id, level, changes, `Added ${name}.`);
+  const r = how === 'none' ? adv.plainFocus(ch, id) : await adv.gainFocus(ch, id, (need) => need.options.includes(how) ? how : ask(need));
+  if (r) grow(ch.id, level, r.changes, `Added ${name}.`, r.grant);
 }
 async function levelUp() {
-  const ch = me(), s = sheetOf(ch), level = val(s, 'level'), next = level + 1; let first = [], got = '';
+  const ch = me(), s = sheetOf(ch), level = val(s, 'level'), next = level + 1; let first = { changes: [] }, got = '';
   if (adv.FOCUS_LEVELS.includes(next)) {
     const up = ch.features.filter((f) => item(f.item, ch)?.type === 'focus' && adv.focusLevel(f) < adv.maxLevel(f.item, ch));
     const v = await pick({ title: `Level ${next}: choose a focus`, ok: 'Continue', options: [
@@ -347,9 +376,9 @@ async function levelUp() {
   }
   if (!await pick({ title: `Level up to ${next}`, ok: 'Level up', text: `Rolls ${next}d6 for new maximum hit points, which go up by at least 1, and gives this level\u2019s skill points to spend.` })) return;
   if (!chars[ch.id]) throw new Error('This character was removed.');
-  const base = change(chars[ch.id], first), r = await adv.levelUp(base), changes = [...first, ...r.changes];
+  const base = change(chars[ch.id], first.changes), r = await adv.levelUp(base), changes = [...first.changes, ...r.changes];
   const was = val(sheetOf(base), 'hp.max'), after = sheetOf(change(base, r.changes)), max = val(after, 'hp.max'), con = val(after, 'attributes.con.mod'), l = r.log[0];
-  grow(ch.id, level, changes, `Now level ${next}.${got}`);
+  grow(ch.id, level, changes, `Now level ${next}.${got}`, first.grant);
   const { msg } = ui;
   show({ char: ch.id, title: `Level ${next}, maximum hit points`, total: max, sides: 6, detail: `${dice(l)}${con ? `, ${num(con)} on each` : ''}`, extra: `Was ${was}${max === was + 1 ? ', and always rises by at least 1' : ''}` });
   ui.msg = msg; render(); // the roll clears the message, and this one carries Undo
@@ -417,8 +446,8 @@ const acts = {
   drug: (v) => { const r = run(me(), 'use-drug', {}, {}, v), h = r.log[0]; commit(r.ch, r.outcome.result === 'failed' ? 'It fails: System Strain would pass Constitution. The dose is spent.' : h ? `Healed ${h.total}.` : 'Dose used.'); },
   qty: (v) => { const i = v.lastIndexOf(' '), id = v.slice(0, i), e = me().inventory.find((x) => x.id === id); if ((e.quantity ?? 1) + +v.slice(i) >= 0) apply([{ type: 'adjustQuantity', entry: id, by: +v.slice(i) }]); },
   add: (v) => item(v).type === 'focus' ? addFocus(v) : apply([addItem(me(), v)], `Added ${itemName(v)}.`),
-  drop: (v) => apply([{ type: 'removeItem', entry: v }], 'Removed.'),
-  focusup: (v) => apply(adv.raiseFocus(me(), v), 'Focus raised.'),
+  drop: dropFeature,
+  focusup: (v) => raise(me(), v, 'Focus raised.'),
   levelup: levelUp,
   buyskill: () => purchase('Raise a skill', adv.skillPrices(sheetOf(me())).map((o) => ({ id: o.id, name: cap(o.id), tag: o.from >= 4 ? o.why : `${num(o.from)} to ${num(o.from + 1)}, ${cost(o)}`, off: !!o.why })), (ch, v) => adv.raiseSkill(ch, v, asker(ch, cap(v))), () => 'Points spent.'),
   buyattr: () => purchase('Raise an attribute', adv.attributePrices(sheetOf(me())).map((o) => ({ id: o.id, name: o.id.toUpperCase(), tag: `${o.from} to ${o.from + 1}, ${cost(o)}`, off: !!o.why })), adv.raiseAttribute, (v) => `${v.toUpperCase()} raised by 1.`),
