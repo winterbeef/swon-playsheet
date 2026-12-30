@@ -26,11 +26,18 @@ export const addon = {
       id: 'armor.tk-armor', type: 'armor', fields: { ac: 15, category: 'powered', enc: 0, techLevel: 4 },
       effects: [{ target: 'ac.innate', op: 'atLeast', value: '15 + max(0, skills.telekinesis.level)', when: 'self.equipped' }],
     },
+    {
+      // A mag pistol with +1 to hit and +1 damage; the damage bonus is already in the 2d6 + 3.
+      id: 'weapons.omnipresence-limited-wrist-pistol', type: 'weapon',
+      fields: { damage: '2d6 + 3', skill: 'shoot', attribute: 'dex', range: 100, maxRange: 300, magazine: 6, ammo: 'rounds', advanced: true, enc: 1, techLevel: 4 },
+      effects: [{ target: { rolls: ['attack'], from: 'self' }, op: 'add', value: 1 }],
+    },
   ],
 };
 const addonNames = {
   'weapons.tk-bolt': 'Telekinetic Bolt', 'weapons.tk-small': 'Small Telekinetic Weapon',
   'weapons.tk-medium': 'Medium Telekinetic Weapon', 'weapons.tk-large': 'Large Telekinetic Weapon', 'armor.tk-armor': 'Telekinetic Armor',
+  'weapons.omnipresence-limited-wrist-pistol': 'Omnipresence Limited Wrist Pistol',
 };
 // Descriptions for add-on entries, by the same ids.
 const addonText = {};
