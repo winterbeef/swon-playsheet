@@ -8,5 +8,7 @@ cpSync('public', out, { recursive: true });
 await build({ entryPoints: ['src/app.js', 'src/background.js'], bundle: true, splitting: true, format: 'esm', target: ['es2022', 'safari16'], minify: true, legalComments: 'linked', outdir: out, logLevel: 'info', preserveSymlinks: true });
 await build({ entryPoints: ['src/style.css'], minify: true, target: ['es2022', 'safari17.5', 'chrome123', 'firefox120'], outfile: out + '/style.css' });
 const m = JSON.parse(readFileSync(out + '/manifest.json'));
+// Owlbear refuses to install a manifest over these lengths.
+for (const [k, max] of [['name', 45], ['description', 128]]) if (m[k].length > max) throw new Error(`manifest.json: ${k} is ${m[k].length} characters, Owlbear allows ${max}`);
 m.icon = m.action.icon = base + 'icon.svg'; m.action.popover = base; m.background_url = base + 'background/';
 writeFileSync(out + '/manifest.json', JSON.stringify(m, null, 2));
