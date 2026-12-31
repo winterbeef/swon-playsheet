@@ -1,7 +1,9 @@
 import { addItem, P, X, SKILLS, PSY, ATTRS, cap, catalog, item, itemName, itemText, info, setInfo, sheetOf, val, num, change, run, attackTotals, options, CREDIT, NOTICE } from './rules.js';
 import * as adv from './advance.js';
 import { WORLDS, worldKey, vars, planet } from './world.js';
-import { inRoom, localStore, roomStore, local, displayName } from './store.js';
+import { inRoom, localStore, roomStore, displayName } from './store.js';
+import { local } from './local.js';
+import { LOOKS, lookKey, wear } from './looks.js';
 
 const app = document.getElementById('app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
@@ -185,7 +187,7 @@ function aboutTab(ch, s) {
   const n = (f, label, v, min, max) => `<label class="f">${label}<input type="number" id="e-${f}" data-c="field" data-v="${f}" min="${min}" max="${max}" value="${v}"></label>`;
   const open = (k) => `data-d="${k}" ${ui.open.has(k) ? 'open' : ''}`;
   return `<div class="cols"><section>${pending(s, ch)}${growth(ch, s)}<h2>${esc(i.goal ? 'Goal' : 'Details')}</h2>${i.goal ? `<p>${esc(i.goal)}</p>` : ''}<p>${facts}</p><h2>Class and foci</h2><div class="list">${feats}</div></section>
-  <section><h2>World</h2><p class="soft">Sets the colours of this sheet. Its shadow grows as hit points fall.</p><div class="grid g6 worlds">${Object.entries(WORLDS).map(([k, w]) => btn('world', planet(k, 1), k, '', `id="w-${k}" aria-label="${w.name}" title="${w.name}" aria-pressed="${k === world(ch)}"`)).join('')}</div><h2>Notes</h2><textarea id="notes" data-c="notes" rows="9" aria-label="Notes">${esc(i.notes)}</textarea>
+  <section><h2>World</h2><p class="soft">Sets the colours of this sheet. Its shadow grows as hit points fall.</p><div class="grid g6 worlds">${Object.entries(WORLDS).map(([k, w]) => btn('world', planet(k, 1), k, '', `id="w-${k}" aria-label="${w.name}" title="${w.name}" aria-pressed="${k === world(ch)}"`)).join('')}</div><h2>Look</h2><p class="soft">Changes the sheet for you alone, in this browser.${LOOKS[lookKey()].note ? ` ${LOOKS[lookKey()].note}` : ''}</p><select id="look" data-c="look" aria-label="Look">${Object.entries(LOOKS).map(([k, l]) => `<option value="${k}" ${k === lookKey() ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select><h2>Notes</h2><textarea id="notes" data-c="notes" rows="9" aria-label="Notes">${esc(i.notes)}</textarea>
   <details ${open('edit')}><summary>Edit numbers and level</summary><div class="grid g3" style="margin-bottom:10px">${n('level', 'Level', val(s, 'level'), 1, 20)}${n('hp.max', 'Max HP', val(s, 'hp.max'), 1, 200)}${n('xp.current', 'XP', val(s, 'xp.current'), 0, 999)}${ATTRS.map((a) => n(`attributes.${a}.score`, a.toUpperCase(), val(s, `attributes.${a}.score`), 3, 18)).join('')}</div>
   <p class="soft">Changing the level here changes nothing else. Level up, at the top of this tab, also rolls hit points and gives skill points.</p><p class="soft">Skills: \u22121 is untrained.</p><div class="grid g3" style="margin-bottom:12px">${[...SKILLS, ...(val(s, 'effort.max') ? PSY : [])].map((k) => n(`skills.${k}.level`, cap(k), val(s, `skills.${k}.level`), -1, 4)).join('')}</div>${adder(ch, ['focus', 'technique', 'cyberware'], 'Add a focus, technique or cyberware')}</details>
   <details ${open('data')}><summary>Backup, tokens and removal</summary><p class="grid">${store.link ? btn('link', 'Link selected token', '', 'main') : ''}${btn('copy', 'Copy backup')}${btn('del', ui.sure ? 'Press again to remove for good' : 'Remove this character', '', ui.sure ? 'warn' : '')}</p>${store.link ? '<p class="soft">A linked token carries this character\u2019s HP and AC, which the Stat Bubbles extension shows on the map. Initiative rolls go to Owlbear\u2019s Initiative Tracker or Pretty Sordid.</p>' : ''}<label class="f">Restore a backup<textarea id="restore" rows="2" placeholder="Paste it here"></textarea></label><p>${btn('restore', 'Restore')}</p></details></section></div>${credit()}`;
@@ -466,6 +468,13 @@ const changes = {
   situ: (e) => { ui.situ[e.dataset.v] = e.checked; }, burst: (e) => { ui.burst[e.dataset.v] = e.checked; }, quiet: (e) => { ui.quiet = e.checked; },
   ac: (e) => { ui.ac = e.value.replace(/\D/g, ''); e.value = ui.ac; },
   flag: (e) => apply([set(e.dataset.v, e.checked)]),
+  look: async (e) => {
+    const k = e.value;
+    if (!await wear(k)) return;
+    if (!local.set('look', k)) say('This browser is not keeping settings, so the look lasts until you close the sheet.');
+    store.fit?.(k);
+    render();
+  },
   notes: (e) => commit(setInfo(me(), { notes: e.value.slice(0, 6000) })),
   choose: (e) => { if (e.value) apply([{ type: 'choose', path: JSON.parse(e.dataset.v), option: e.value }], 'Chosen.'); },
   place: (e) => {
@@ -499,6 +508,10 @@ async function start() {
   if (!inRoom && !Object.keys(chars).length) {
     // A private copy may ship with a party beside it. The public build has none.
     try { const r = await fetch('./party.json'); if (r.ok) for (const c of await r.json()) chars[c.id] = c; } catch {}
+  }
+  if (lookKey() !== 'classic') {
+    store.fit?.(lookKey());
+    await wear(lookKey()).catch((e) => say(e.message));
   }
   const mine = local.get(store.keys.mine);
   cur = chars[mine] ? mine : inRoom ? null : Object.keys(chars)[0] || null;
