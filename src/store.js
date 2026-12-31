@@ -2,6 +2,8 @@
 import OBR from '@owlbear-rodeo/sdk';
 import { deflateSync, inflateSync, strToU8, strFromU8 } from 'fflate';
 import { sheetOf, val, info } from './rules.js';
+import { local } from './local.js';
+import { fitPanel } from './looks.js';
 
 export const ID = 'com.illuminoid.swn-play-sheet';
 const CHAR = ID + '/char/', LINK = ID + '/character', ROLL = ID + '/roll';
@@ -17,11 +19,6 @@ const b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += S
 const un64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 export const pack = (ch) => b64(deflateSync(strToU8(JSON.stringify(ch)), { level: 9 }));
 export const unpack = (s) => JSON.parse(strFromU8(inflateSync(un64(s))));
-
-export const local = {
-  get(k, d) { try { const v = localStorage.getItem('swn-play/' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('swn-play/' + k, JSON.stringify(v)); return true; } catch { return false; } },
-};
 
 export const inRoom = OBR.isAvailable;
 
@@ -101,6 +98,7 @@ export async function roomStore() {
       }));
       return linked.length;
     },
+    fit(k) { fitPanel(OBR, k).catch(() => {}); },
     async link(ch) {
       const picked = await OBR.player.getSelection();
       if (!picked?.length) throw new Error('Select a token on the map first, then press Link token.');

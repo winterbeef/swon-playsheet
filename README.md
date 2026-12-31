@@ -15,6 +15,13 @@ Characters live in the room's metadata (16 kB for the room, shared by all extens
 A token linked under Character carries HP and AC for Stat Bubbles, and initiative rolls for Owlbear's Initiative Tracker or Pretty Sordid. Rolls the GM keeps private are not sent.
 Roll history and the last-opened character are kept in each person's browser, separately for each room.
 
+## Looks
+
+Each person picks a look under Character. The choice stays in their browser, and Classic is the default.
+A look is a folder in `themes/`: `look.js` (name, Owlbear panel size, optional note), `style.css` (loaded on top of `src/style.css`, only while the look is on) and its pictures.
+To add one, make the folder and list it in `src/looks.js`. Rules and layout stay shared, so a fix reaches every look.
+Classic's panel size is in both `public/manifest.json` and `src/looks.js`; the build stops if they differ.
+
 ## Publishing
 
 `.github/workflows/publish.yml` builds every pull request, and on each merge to `main` uploads `dist/` to https://stars.wellingtonfan.com and checks that the new files are live.
